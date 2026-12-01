@@ -195,6 +195,44 @@ def _pace_gemini(settings: Settings) -> None:
     _gemini_last_call = time.monotonic()
 
 
+def _gemini3_accepts_minimal(model_lower: str, major: int, minor: int) -> bool:
+    """Whether generateContent accepts thinkingLevel minimal for this Gemini 3+ id.
+
+    Flash-Lite (including gemini-3.1-flash-lite) accepts minimal. Gemini 3.7/3.8
+    Flash, Pro, and Gemini 4 reject it with HTTP 400.
+    """
+    if major >= 4 or "pro" in model_lower:
+        return False
+    if "lite" in model_lower:
+        return True
+    if minor >= 7:
+        return False
+    return "flash" in model_lower
+
+
+def _summarization_thinking_config(model: str) -> dict[str, Any] | None:
+    """Smallest thinking setting that still succeeds for short JSON summaries.
+
+    Gemini 3 Flash-Lite rejects thinkingBudget (HTTP 400). thinkingLevel minimal
+    is the supported near-off setting. Later Flash models that reject minimal
+    get low, the lowest level they accept. thinkingBudget and thinkingLevel are
+    never combined. Pre-Gemini-3 thinking models keep a small budget so thought
+    tokens do not consume the JSON output window.
+    """
+    lower = model.lower()
+    version = re.search(r"gemini-(\d+)(?:\.(\d+))?", lower)
+    if version and int(version.group(1)) >= 3:
+        major = int(version.group(1))
+        minor = int(version.group(2) or 0)
+        level = "minimal" if _gemini3_accepts_minimal(lower, major, minor) else "low"
+        return {"thinkingLevel": level}
+    if "lite" in lower and lower.startswith("gemini"):
+        return {"thinkingLevel": "minimal"}
+    if "thinking" in lower:
+        return {"thinkingBudget": 512}
+    return None
+
+
 def _gemini_generation_config(settings: Settings, model: str) -> dict[str, Any]:
     cfg: dict[str, Any] = {
         "temperature": 0.3,
@@ -202,9 +240,9 @@ def _gemini_generation_config(settings: Settings, model: str) -> dict[str, Any]:
         "responseMimeType": "application/json",
         "responseSchema": ANALYSIS_RESPONSE_SCHEMA,
     }
-    lower = model.lower()
-    if "3." in lower or "thinking" in lower:
-        cfg["thinkingConfig"] = {"thinkingBudget": 512}
+    thinking = _summarization_thinking_config(model)
+    if thinking:
+        cfg["thinkingConfig"] = thinking
     return cfg
 
 

@@ -18,8 +18,8 @@ RSS から AI 関連ニュースを毎朝集め、**日本語要約付き**で N
 1. [Google AI Studio](https://aistudio.google.com/apikey) で API キーを発行
 2. GitHub リポジトリの **Settings → Secrets → Actions** に `GEMINI_API_KEY` を登録
 
-`GEMINI_MODEL` 未設定時は起動時に **ListModels API で利用可能な flash モデルを自動選択**します（設定時はその ID を使用。404 時は 1 回だけ再選択）。空の Repository Variable は未設定扱いです。
-Gemini は **responseSchema** で JSON を強制し、`maxOutputTokens` 既定 8192。思考モデルは `thinkingBudget` を抑えて出力枠を確保します。
+`GEMINI_MODEL` 未設定・空文字のときの既定モデルは **`gemini-3.1-flash-lite`** です。Variable を設定した場合はそのモデル ID を使います。指定モデルが 404 のときは ListModels の候補から 1 回だけ再選択します。空の Repository Variable は未設定扱いです。
+Gemini は **responseSchema** で JSON を強制し、`maxOutputTokens` 既定 8192。要約は思考トークンを使わない短い JSON なので、Gemini 3 系には `thinkingLevel` だけを送ります。`gemini-3.1-flash-lite` は **`minimal`**（API が許す最小。思考ほぼなし）です。このモデルに `thinkingBudget` を送ると 400 になるため使いません。
 Gemini 呼び出しは既定で **4 秒間隔**（`GEMINI_PACE_SECONDS`、無料枠の RPM 対策）。
 
 ### 2. Notion インテグレーション
@@ -87,7 +87,7 @@ python scripts/verify_feeds.py
 
 ワークフロー: `.github/workflows/ai-news-daily.yml`
 
-- **スケジュール**: 毎日 21:30 UTC（**06:30 JST**）
+- **定期実行**: GitHub Actions の `schedule` は使わない。毎日 **06:30 JST** は外部の cron-job.org が `workflow_dispatch` を起動する（GitHub の遅延 cron と二重実行しないため）
 - **手動実行**: `workflow_dispatch`（`reanalyze_fallback=true` で要約未処理行の再要約＋当日ダイジェスト更新）
 - **Python**: 3.12
 - **失敗時**: 候補があるのに 0 件保存、または LLM がほぼ全件失敗した場合は exit code 1
@@ -112,8 +112,8 @@ GitHub Actions では **Run workflow** → `reanalyze_fallback` にチェック�
 
 ## コストの目安
 
-- **GitHub Actions**: パブリックリポジトリなら無料枠内が一般的（1 回あたり数分・日 1 回）
-- **Gemini Flash**: 新規記事数 × 短文要約。数十件/日想定で **月数円〜数十円程度**（変動あり）
+- **GitHub Actions**: パブリックリポジトリなら無料枠内が一般的（1 回あたり数分・日 1 回。起動は cron-job.org。GitHub `schedule` は無効）
+- **Gemini**: 既定は `gemini-3.1-flash-lite`、要約の思考レベルは `minimal`。新規記事数 × 短文 JSON で、数十件/日想定なら **月数円〜数十円程度**（モデルとトークン量で変動）
 - **Notion**: 無料プランで十分なことが多い
 
 ## ディレクトリ構成
