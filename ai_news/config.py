@@ -9,8 +9,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FEEDS_PATH = REPO_ROOT / "feeds.yaml"
 
-# Used only when GEMINI_MODEL is explicitly set; otherwise auto-selected at runtime.
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+# Used when GEMINI_MODEL is unset or blank. An explicit value overrides it.
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 

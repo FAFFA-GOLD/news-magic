@@ -8,7 +8,7 @@ from typing import Any
 
 import requests
 
-from ai_news.config import Settings
+from ai_news.config import DEFAULT_GEMINI_MODEL, Settings
 from ai_news.http_retry import request_with_retry
 
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -169,8 +169,10 @@ def prepare_gemini(settings: Settings) -> GeminiRuntime:
         runtime.resolved_model = runtime.configured_model
         print(f"Gemini model (from GEMINI_MODEL): {runtime.resolved_model}")
     else:
-        runtime.resolved_model = pick_best_generate_content_model(models)
-        print(f"Gemini model (auto-selected): {runtime.resolved_model}")
+        # Do not auto-pick the newest flash model. ListModels was selecting
+        # gemini-3.8-flash, which is much more expensive than flash-lite.
+        runtime.resolved_model = DEFAULT_GEMINI_MODEL
+        print(f"Gemini model (default): {runtime.resolved_model}")
 
     return runtime
 

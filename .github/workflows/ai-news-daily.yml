@@ -1,9 +1,8 @@
 name: AI News Daily
 
 on:
-  schedule:
-    # 06:30 JST = 21:30 UTC (前日)
-    - cron: "30 21 * * *"
+  # Daily 06:30 JST is started externally by cron-job.org via workflow_dispatch.
+  # Do not add schedule: GitHub's delayed cron was running the pipeline a second time.
   workflow_dispatch:
     inputs:
       reanalyze_fallback:
