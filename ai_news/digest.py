@@ -37,9 +37,18 @@ def build_digest_markdown(articles: list[SavedArticle], *, when: datetime | None
             one_line = art.summary_ja.split("\n")[0].strip()
             if len(one_line) > 120:
                 one_line = one_line[:117] + "…"
+            related = ""
+            if art.related_sources:
+                links = ", ".join(
+                    f"[{src}]({url})" for src, url in art.related_sources[:3]
+                )
+                extra = len(art.related_sources) - min(3, len(art.related_sources))
+                if extra > 0:
+                    links += f", ほか{extra}件"
+                related = f" 関連: {links}"
             lines.append(
                 f"- **[{art.importance}]** {art.title} — {one_line} "
-                f"([リンク]({art.url}))"
+                f"([リンク]({art.url})){related}"
             )
         lines.append("")
 

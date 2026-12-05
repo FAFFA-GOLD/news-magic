@@ -12,7 +12,7 @@ import requests
 import yaml
 
 from ai_news.config import Settings
-from ai_news.text_utils import clean_rss_text, normalize_feed_title
+from ai_news.text_utils import clean_rss_text, normalize_article_url, normalize_feed_title
 
 
 @dataclass
@@ -60,6 +60,7 @@ def fetch_feed_entries(
     settings: Settings,
     *,
     since: datetime,
+    max_entries: int | None = None,
 ) -> list[FeedEntry]:
     source = feed_meta["source"]
     url = feed_meta["url"]
@@ -77,8 +78,9 @@ def fetch_feed_entries(
         print(f"[WARN] feed failed: {source} ({exc!r})")
         return []
 
+    limit = max_entries if max_entries is not None else settings.max_entries_per_feed
     entries: list[FeedEntry] = []
-    for entry in getattr(parsed, "entries", [])[: settings.max_entries_per_feed]:
+    for entry in getattr(parsed, "entries", [])[:limit]:
         link = getattr(entry, "link", None)
         title = getattr(entry, "title", None)
         if not link or not title:
@@ -108,10 +110,14 @@ def collect_recent_entries(settings: Settings) -> list[FeedEntry]:
     feed_defs = load_feed_definitions(settings.feeds_path)
     all_entries: list[FeedEntry] = []
     seen_urls: set[str] = set()
+    pool_limit = settings.max_entries_per_feed * settings.collect_pool_multiplier
     for meta in feed_defs:
-        for item in fetch_feed_entries(meta, settings, since=since):
-            if item.url in seen_urls:
+        for item in fetch_feed_entries(
+            meta, settings, since=since, max_entries=pool_limit
+        ):
+            norm_url = normalize_article_url(item.url)
+            if norm_url in seen_urls:
                 continue
-            seen_urls.add(item.url)
+            seen_urls.add(norm_url)
             all_entries.append(item)
     return all_entries

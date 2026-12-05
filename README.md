@@ -66,6 +66,14 @@ python setup_notion_db.py
 Repository **Variables**（任意）: `GEMINI_MODEL`, `GEMINI_PACE_SECONDS`, `OPENAI_BASE_URL`, `OPENAI_MODEL`  
 未設定・空文字の Variable はコード側のデフォルトが使われます。
 
+同一ニュースの複数報道を Gemini 要約前にまとめる（**タイトル類似度**、LLM 追加呼び出しなし）:
+
+| Variable | 既定 | 説明 |
+|----------|------|------|
+| `STORY_DEDUP_ENABLED` | `1` | `0` / `false` で無効 |
+| `STORY_DEDUP_THRESHOLD` | `0.75` | 見出しの類似度しきい値（高いほど厳しく同一判定） |
+| `COLLECT_POOL_MULTIPLIER` | `2` | フィードあたりの取得上限倍率（重複除外分のバックフィル用） |
+
 ### 4. ローカル dry-run（キー不要）
 
 ```bash

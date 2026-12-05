@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from ai_news.config import Settings
 from ai_news.content import fetch_article_content
 from ai_news.digest import build_digest_markdown, digest_title, post_digest_webhook
+from ai_news.dedup import select_entries_for_processing
 from ai_news.feeds import collect_recent_entries
 from ai_news.gemini_models import GeminiRuntime, GeminiSetupError, LlmClientError, LlmProbeState, prepare_gemini
 from ai_news.llm import analyze_article, tags_for_storage
@@ -128,14 +129,23 @@ def run_collect(settings: Settings) -> int:
     if notion and not settings.dry_run:
         existing_urls = notion.preload_recent_urls(settings.notion_dedupe_days)
 
+    to_process, story_dupes = select_entries_for_processing(
+        entries,
+        skip_urls=existing_urls if not settings.dry_run else set(),
+        threshold=settings.story_dedup_threshold,
+        enabled=settings.story_dedup_enabled,
+    )
+    if story_dupes:
+        print(
+            f"Story dedup: skipped {story_dupes} near-duplicate headlines; "
+            f"processing {len(to_process)} unique stories"
+        )
+
     saved: list[SavedArticle] = []
 
-    for entry in entries:
+    for selected in to_process:
+        entry = selected.entry
         try:
-            if not settings.dry_run and entry.url in existing_urls:
-                print(f"[SKIP] Notion duplicate: {entry.title[:50]}")
-                continue
-
             body = None
             if settings.llm_enabled:
                 body = fetch_article_content(entry.url)
@@ -159,6 +169,7 @@ def run_collect(settings: Settings) -> int:
 
             _record_llm(settings, stats, analysis)
 
+            related = list(selected.related_sources) if selected.related_sources else None
             if settings.dry_run:
                 saved.append(
                     SavedArticle(
@@ -171,6 +182,7 @@ def run_collect(settings: Settings) -> int:
                         tags=tags_for_storage(analysis),
                         published_at=entry.published_at,
                         fetched_at=datetime.now(timezone.utc),
+                        related_sources=related,
                     )
                 )
                 continue
@@ -186,6 +198,8 @@ def run_collect(settings: Settings) -> int:
                     existing_urls=existing_urls,
                 )
                 if article:
+                    if related:
+                        article = replace(article, related_sources=related)
                     saved.append(article)
                     stats.saved += 1
         except Exception as exc:

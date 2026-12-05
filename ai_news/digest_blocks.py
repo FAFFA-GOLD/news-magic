@@ -55,6 +55,22 @@ def paragraph(text: str) -> dict[str, Any]:
     }
 
 
+def _related_source_parts(art: SavedArticle) -> list[dict[str, Any]]:
+    if not art.related_sources:
+        return []
+    parts: list[dict[str, Any]] = [_rich_text(" （関連: ")]
+    shown = art.related_sources[:3]
+    for i, (src, url) in enumerate(shown):
+        if i:
+            parts.append(_rich_text(", "))
+        parts.append(_rich_text(src[:80], link=url[:2000]))
+    extra = len(art.related_sources) - len(shown)
+    if extra > 0:
+        parts.append(_rich_text(f", ほか{extra}件"))
+    parts.append(_rich_text("）"))
+    return parts
+
+
 def article_bullet(art: SavedArticle, *, with_summary: bool = True) -> dict[str, Any]:
     parts: list[dict[str, Any]] = [
         _rich_text(f"[{art.importance}] ", bold=True),
@@ -62,6 +78,7 @@ def article_bullet(art: SavedArticle, *, with_summary: bool = True) -> dict[str,
     ]
     if with_summary:
         parts.append(_rich_text(f" — {_one_line_summary(art)}"))
+    parts.extend(_related_source_parts(art))
     return {
         "object": "block",
         "type": "bulleted_list_item",

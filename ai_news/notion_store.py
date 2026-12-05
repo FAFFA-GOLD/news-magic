@@ -28,6 +28,7 @@ class SavedArticle:
     tags: list[str]
     published_at: datetime | None
     fetched_at: datetime
+    related_sources: list[tuple[str, str]] | None = None
 
 
 @dataclass
