@@ -75,13 +75,24 @@ python -m ai_news.pipeline --dry-run
 
 フィード取得とダイジェスト出力まで動作確認できます。
 
-### 5. フィードの追加・削除
+### 5. フィードの追加・停止
 
-`feeds.yaml` の `feeds` リストに `source` と `url` を追加してください。変更後:
+`feeds.yaml` の `feeds` リストに `source` と `url` を追加してください。
+
+| フィールド | 既定 | 説明 |
+|-----------|------|------|
+| `enabled` | `true` | `false` にすると日次収集の対象外（定義は残す。将来の再有効化用） |
+| `max_entries` | 環境変数 `MAX_ENTRIES_PER_FEED`（既定 25） | そのフィードだけ RSS から読む最大件数（Gemini コスト調整用） |
+
+一時停止するだけなら該当行に `enabled: false` を付けてください（エントリを削除する必要はありません）。再有効化は `enabled: false` を削除するか `enabled: true` に戻すだけです。
+
+変更後:
 
 ```bash
 python scripts/verify_feeds.py
 ```
+
+`verify_feeds.py` は有効なフィードのみ HTTP 検証し、無効なフィードは `SKIP` 表示で失敗扱いにしません。
 
 ## GitHub Actions
 
