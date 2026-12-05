@@ -63,6 +63,9 @@ class Settings:
     notion_parent_page_id: str | None
     digest_webhook_url: str | None
     notion_dedupe_days: int
+    story_dedup_enabled: bool
+    story_dedup_threshold: float
+    collect_pool_multiplier: int
 
     @classmethod
     def from_env(
@@ -100,6 +103,12 @@ class Settings:
             notion_parent_page_id=_env_optional("NOTION_PARENT_PAGE_ID"),
             digest_webhook_url=_env_optional("DIGEST_WEBHOOK_URL"),
             notion_dedupe_days=int(_env_str("NOTION_DEDUPE_DAYS", "14")),
+            story_dedup_enabled=_env_str("STORY_DEDUP_ENABLED", "1").lower()
+            not in ("0", "false", "no"),
+            story_dedup_threshold=float(_env_str("STORY_DEDUP_THRESHOLD", "0.75")),
+            collect_pool_multiplier=max(
+                1, int(_env_str("COLLECT_POOL_MULTIPLIER", "2"))
+            ),
         )
 
     @property

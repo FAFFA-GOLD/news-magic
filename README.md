@@ -66,6 +66,14 @@ python setup_notion_db.py
 Repository **Variables**（任意）: `GEMINI_MODEL`, `GEMINI_PACE_SECONDS`, `OPENAI_BASE_URL`, `OPENAI_MODEL`  
 未設定・空文字の Variable はコード側のデフォルトが使われます。
 
+同一ニュースの複数報道を Gemini 要約前にまとめる（**タイトル類似度**、LLM 追加呼び出しなし）:
+
+| Variable | 既定 | 説明 |
+|----------|------|------|
+| `STORY_DEDUP_ENABLED` | `1` | `0` / `false` で無効 |
+| `STORY_DEDUP_THRESHOLD` | `0.75` | 見出しの類似度しきい値（高いほど厳しく同一判定） |
+| `COLLECT_POOL_MULTIPLIER` | `2` | フィードあたりの取得上限倍率（重複除外分のバックフィル用） |
+
 ### 4. ローカル dry-run（キー不要）
 
 ```bash
@@ -82,7 +90,9 @@ python -m ai_news.pipeline --dry-run
 | フィールド | 既定 | 説明 |
 |-----------|------|------|
 | `enabled` | `true` | `false` にすると日次収集の対象外（定義は残す。将来の再有効化用） |
-| `max_entries` | 環境変数 `MAX_ENTRIES_PER_FEED`（既定 25） | そのフィードだけ RSS から読む最大件数（Gemini コスト調整用） |
+| `max_entries` | 環境変数 `MAX_ENTRIES_PER_FEED`（既定 25） | そのフィードの**基準**件数。日次収集では `max_entries`（または既定）× `COLLECT_POOL_MULTIPLIER` 件まで RSS を読み、Notion/ストーリー重複除外後のバックフィル用プールを確保する |
+
+例: `max_entries: 10` かつ `COLLECT_POOL_MULTIPLIER=2` のフィードは最大 20 件まで取得。未指定フィードは `25 × 2 = 50` 件まで。
 
 一時停止するだけなら該当行に `enabled: false` を付けてください（エントリを削除する必要はありません）。再有効化は `enabled: false` を削除するか `enabled: true` に戻すだけです。
 

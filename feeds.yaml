@@ -3,7 +3,7 @@
 #
 # 任意フィールド（省略時の既定）:
 #   enabled: true     — false にすると収集・verify の対象外（エントリは削除しない）
-#   max_entries: N   — このフィードだけ MAX_ENTRIES_PER_FEED を上書き
+#   max_entries: N   — このフィードの基準件数（収集時は N × COLLECT_POOL_MULTIPLIER まで取得）
 
 feeds:
   # --- 主要ラボ・公式 ---

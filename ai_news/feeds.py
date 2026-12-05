@@ -12,7 +12,7 @@ import requests
 import yaml
 
 from ai_news.config import Settings
-from ai_news.text_utils import clean_rss_text, normalize_feed_title
+from ai_news.text_utils import clean_rss_text, normalize_article_url, normalize_feed_title
 
 
 @dataclass
@@ -30,6 +30,13 @@ class FeedDefinition:
     url: str
     enabled: bool = True
     max_entries: int | None = None
+
+
+def feed_entry_cap(feed_meta: FeedDefinition, settings: Settings) -> int:
+    """Per-feed RSS cap before COLLECT_POOL_MULTIPLIER (YAML max_entries or global default)."""
+    if feed_meta.max_entries is not None:
+        return feed_meta.max_entries
+    return settings.max_entries_per_feed
 
 
 def _parse_feed_item(item: Any) -> FeedDefinition | None:
@@ -98,15 +105,16 @@ def fetch_feed_entries(
     settings: Settings,
     *,
     since: datetime,
+    max_entries: int | None = None,
 ) -> list[FeedEntry]:
     source = feed_meta.source
     url = feed_meta.url
     print(f"=== Fetching: {source} ({url}) ===")
 
-    entry_limit = (
-        feed_meta.max_entries
-        if feed_meta.max_entries is not None
-        else settings.max_entries_per_feed
+    limit = (
+        max_entries
+        if max_entries is not None
+        else feed_entry_cap(feed_meta, settings)
     )
 
     try:
@@ -122,7 +130,7 @@ def fetch_feed_entries(
         return []
 
     entries: list[FeedEntry] = []
-    for entry in getattr(parsed, "entries", [])[:entry_limit]:
+    for entry in getattr(parsed, "entries", [])[:limit]:
         link = getattr(entry, "link", None)
         title = getattr(entry, "title", None)
         if not link or not title:
@@ -152,10 +160,16 @@ def collect_recent_entries(settings: Settings) -> list[FeedEntry]:
     feed_defs = load_feed_definitions(settings.feeds_path, enabled_only=True)
     all_entries: list[FeedEntry] = []
     seen_urls: set[str] = set()
+    multiplier = settings.collect_pool_multiplier
     for meta in feed_defs:
-        for item in fetch_feed_entries(meta, settings, since=since):
-            if item.url in seen_urls:
+        base_cap = feed_entry_cap(meta, settings)
+        pool_limit = base_cap * multiplier
+        for item in fetch_feed_entries(
+            meta, settings, since=since, max_entries=pool_limit
+        ):
+            norm_url = normalize_article_url(item.url)
+            if norm_url in seen_urls:
                 continue
-            seen_urls.add(item.url)
+            seen_urls.add(norm_url)
             all_entries.append(item)
     return all_entries

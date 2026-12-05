@@ -69,6 +69,33 @@ feeds:
         finally:
             path.unlink()
 
+    def test_pool_limit_uses_per_feed_cap_times_multiplier(self) -> None:
+        from ai_news.feeds import collect_recent_entries
+
+        feed_a = FeedDefinition(
+            source="A",
+            url="https://example.com/a.xml",
+            max_entries=10,
+        )
+        settings = mock.Mock(
+            feeds_path=Path("/dev/null"),
+            max_entries_per_feed=25,
+            collect_pool_multiplier=3,
+            hours_window=24,
+        )
+        captured: list[int] = []
+
+        def fake_fetch(meta, _settings, *, since, max_entries=None):
+            captured.append(max_entries if max_entries is not None else -1)
+            return []
+
+        with mock.patch(
+            "ai_news.feeds.load_feed_definitions", return_value=[feed_a]
+        ):
+            with mock.patch("ai_news.feeds.fetch_feed_entries", side_effect=fake_fetch):
+                collect_recent_entries(settings)
+        self.assertEqual(captured, [30])
+
     def test_fetch_uses_per_feed_max_entries(self) -> None:
         from datetime import datetime, timezone
 

@@ -5,6 +5,47 @@ from __future__ import annotations
 import html
 import re
 from typing import Any
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+
+_STRIP_QUERY_KEYS = frozenset(
+    {
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_term",
+        "utm_content",
+        "utm_id",
+        "fbclid",
+        "gclid",
+        "mc_cid",
+        "mc_eid",
+        "ref",
+        "source",
+    }
+)
+
+
+def normalize_article_url(url: str) -> str:
+    """Strip tracking query params and trailing slash for URL comparisons."""
+    parsed = urlparse(url.strip())
+    if not parsed.scheme or not parsed.netloc:
+        return url.strip()
+
+    host = parsed.netloc.lower()
+    if host.startswith("www."):
+        host = host[4:]
+
+    query = parse_qs(parsed.query, keep_blank_values=False)
+    filtered = {
+        k: v
+        for k, v in query.items()
+        if k.lower() not in _STRIP_QUERY_KEYS and not k.lower().startswith("utm_")
+    }
+    new_query = urlencode(filtered, doseq=True)
+    path = parsed.path.rstrip("/") or "/"
+    return urlunparse(
+        (parsed.scheme.lower(), host, path, parsed.params, new_query, "")
+    )
 
 
 def clean_rss_text(text: str | None) -> str | None:
