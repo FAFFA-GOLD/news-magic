@@ -18,9 +18,15 @@ def main() -> int:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     feeds = data.get("feeds", [])
     failed = 0
+    skipped = 0
     for item in feeds:
         name = item["source"]
         url = item["url"]
+        enabled = item.get("enabled", True)
+        if enabled is False:
+            print(f"SKIP       —  {name} (enabled: false)")
+            skipped += 1
+            continue
         try:
             r = requests.get(
                 url,
@@ -37,6 +43,8 @@ def main() -> int:
         except Exception as exc:
             print(f"FAIL       {name}: {exc}")
             failed += 1
+    if skipped:
+        print(f"\n({skipped} disabled feed(s) skipped; not counted as failures)")
     return 1 if failed else 0
 
 

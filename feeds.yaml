@@ -1,5 +1,9 @@
 # AIニュース収集フィード一覧（編集しやすいよう YAML で管理）
 # 検証日: 2026-11-24 — 動作確認済み URL のみ掲載
+#
+# 任意フィールド（省略時の既定）:
+#   enabled: true     — false にすると収集・verify の対象外（エントリは削除しない）
+#   max_entries: N   — このフィードの基準件数（収集時は N × COLLECT_POOL_MULTIPLIER まで取得）
 
 feeds:
   # --- 主要ラボ・公式 ---
@@ -9,18 +13,8 @@ feeds:
     url: https://developers.openai.com/rss.xml
   - source: Google AI (Blog)
     url: https://blog.google/technology/ai/rss/
-  - source: Google DeepMind
-    url: https://deepmind.google/blog/rss.xml
   - source: Google Cloud AI/ML
     url: https://cloudblog.withgoogle.com/products/ai-machine-learning/rss/
-  - source: Hugging Face Blog
-    url: https://huggingface.co/blog/feed.xml
-  - source: Allen AI
-    url: https://allenai.org/rss.xml
-  - source: Meta Engineering
-    url: https://engineering.fb.com/feed/
-  - source: Microsoft Research
-    url: https://www.microsoft.com/en-us/research/feed/
   - source: Anthropic (Google News)
     url: https://news.google.com/rss/search?q=site:anthropic.com+when:7d&hl=en-US&gl=US&ceid=US:en
   - source: Mistral AI (Google News)
@@ -29,6 +23,23 @@ feeds:
     url: https://news.google.com/rss/search?q=Meta+AI+OR+Llama+model+when:7d&hl=en-US&gl=US&ceid=US:en
   - source: xAI (Google News)
     url: https://news.google.com/rss/search?q=site:x.ai+OR+%22xAI%22&hl=en-US&gl=US&ceid=US:en
+
+  # --- 研究系（停止中・将来別計画で利用の可能性あり）---
+  - source: Google DeepMind
+    url: https://deepmind.google/blog/rss.xml
+    enabled: false
+  - source: Microsoft Research
+    url: https://www.microsoft.com/en-us/research/feed/
+    enabled: false
+  - source: Allen AI
+    url: https://allenai.org/rss.xml
+    enabled: false
+  - source: Hugging Face Blog
+    url: https://huggingface.co/blog/feed.xml
+    enabled: false
+  - source: Meta Engineering
+    url: https://engineering.fb.com/feed/
+    enabled: false
 
   # --- 開発ツール・プロダクト ---
   - source: GitHub Blog

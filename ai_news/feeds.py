@@ -24,17 +24,62 @@ class FeedEntry:
     published_at: datetime | None
 
 
-def load_feed_definitions(path: Path) -> list[dict[str, str]]:
+@dataclass(frozen=True)
+class FeedDefinition:
+    source: str
+    url: str
+    enabled: bool = True
+    max_entries: int | None = None
+
+
+def feed_entry_cap(feed_meta: FeedDefinition, settings: Settings) -> int:
+    """Per-feed RSS cap before COLLECT_POOL_MULTIPLIER (YAML max_entries or global default)."""
+    if feed_meta.max_entries is not None:
+        return feed_meta.max_entries
+    return settings.max_entries_per_feed
+
+
+def _parse_feed_item(item: Any) -> FeedDefinition | None:
+    if not isinstance(item, dict):
+        return None
+    source = item.get("source")
+    url = item.get("url")
+    if not source or not url:
+        return None
+    enabled = item.get("enabled", True)
+    if enabled is not None and not isinstance(enabled, bool):
+        raise ValueError(f"feeds.yaml: 'enabled' must be boolean for feed {source!r}")
+    max_entries = item.get("max_entries")
+    if max_entries is not None:
+        if not isinstance(max_entries, int) or max_entries < 1:
+            raise ValueError(
+                f"feeds.yaml: 'max_entries' must be a positive integer for feed {source!r}"
+            )
+    return FeedDefinition(
+        source=str(source),
+        url=str(url),
+        enabled=True if enabled is None else bool(enabled),
+        max_entries=max_entries,
+    )
+
+
+def load_feed_definitions(
+    path: Path, *, enabled_only: bool = True
+) -> list[FeedDefinition]:
     with path.open(encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     feeds = data.get("feeds") or []
     if not isinstance(feeds, list):
         raise ValueError("feeds.yaml: 'feeds' must be a list")
-    return [
-        {"source": str(item["source"]), "url": str(item["url"])}
-        for item in feeds
-        if item.get("source") and item.get("url")
-    ]
+    parsed: list[FeedDefinition] = []
+    for item in feeds:
+        definition = _parse_feed_item(item)
+        if definition is None:
+            continue
+        if enabled_only and not definition.enabled:
+            continue
+        parsed.append(definition)
+    return parsed
 
 
 def parse_published(entry: Any) -> Optional[datetime]:
@@ -56,15 +101,21 @@ def strip_html_snippet(html: str | None) -> str | None:
 
 
 def fetch_feed_entries(
-    feed_meta: dict[str, str],
+    feed_meta: FeedDefinition,
     settings: Settings,
     *,
     since: datetime,
     max_entries: int | None = None,
 ) -> list[FeedEntry]:
-    source = feed_meta["source"]
-    url = feed_meta["url"]
+    source = feed_meta.source
+    url = feed_meta.url
     print(f"=== Fetching: {source} ({url}) ===")
+
+    limit = (
+        max_entries
+        if max_entries is not None
+        else feed_entry_cap(feed_meta, settings)
+    )
 
     try:
         resp = requests.get(
@@ -78,7 +129,6 @@ def fetch_feed_entries(
         print(f"[WARN] feed failed: {source} ({exc!r})")
         return []
 
-    limit = max_entries if max_entries is not None else settings.max_entries_per_feed
     entries: list[FeedEntry] = []
     for entry in getattr(parsed, "entries", [])[:limit]:
         link = getattr(entry, "link", None)
@@ -107,11 +157,13 @@ def fetch_feed_entries(
 
 def collect_recent_entries(settings: Settings) -> list[FeedEntry]:
     since = datetime.now(timezone.utc) - timedelta(hours=settings.hours_window)
-    feed_defs = load_feed_definitions(settings.feeds_path)
+    feed_defs = load_feed_definitions(settings.feeds_path, enabled_only=True)
     all_entries: list[FeedEntry] = []
     seen_urls: set[str] = set()
-    pool_limit = settings.max_entries_per_feed * settings.collect_pool_multiplier
+    multiplier = settings.collect_pool_multiplier
     for meta in feed_defs:
+        base_cap = feed_entry_cap(meta, settings)
+        pool_limit = base_cap * multiplier
         for item in fetch_feed_entries(
             meta, settings, since=since, max_entries=pool_limit
         ):
