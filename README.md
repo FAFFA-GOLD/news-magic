@@ -1,5 +1,7 @@
 # AIニュース・デイリーパイプライン
 
+システム全体の設計・処理フロー・設定一覧は [docs/SYSTEM_OVERVIEW.md](docs/SYSTEM_OVERVIEW.md) を参照してください。
+
 RSS から AI 関連ニュースを毎朝集め、**日本語要約付き**で Notion に保存し、カテゴリ別の**朝ダイジェスト**を自動作成する GitHub Actions 向けパイプラインです。
 
 ## できること
