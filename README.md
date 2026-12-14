@@ -9,7 +9,7 @@ RSS から AI 関連ニュースを毎朝集め、**日本語要約付き**で N
 - `feeds.yaml` に定義した幅広い AI ソースを巡回（海外ラボ、国内メディア、HN/Lobsters、料金・キャンペーン系キーワード RSS など）
 - 新規記事ごとに **日本語要約（2〜4文）・重要度 1〜5・カテゴリ・タグ** を付与（LLM / 未設定時は RSS 要約で代替）
 - Notion データベースへ URL 重複なしで保存
-- 直近 24 時間分をカテゴリ別・重要度順にまとめた **AIダイジェスト YYYY-MM-DD** を Notion ページとして作成
+- 直近 24 時間分をカテゴリ別・重要度順にまとめた **AIダイジェスト YYYY-MM-DD** を Notion の **AIダイジェスト** データベースに 1 行（ページ）として作成（DB が無い場合は従来どおり親ページ直下の子ページ）
 - （任意）Slack / Discord などへ `DIGEST_WEBHOOK_URL` で投稿
 - LLM 失敗時はタグ **要約未処理** を付与し、後から `--reanalyze-fallback` で再要約可能
 
@@ -54,6 +54,20 @@ python setup_notion_db.py
 | 公開日 | date |
 | 取得日 | date |
 
+#### ダイジェスト用データベース（AIダイジェスト）
+
+親ページ（`NOTION_PARENT_PAGE_ID`）の子として **AIダイジェスト** という名前のデータベースを置くと、日次ダイジェストはその中の行として作成されます（インテグレーションに DB を接続してください）。
+
+| プロパティ | 型 | 説明 |
+|-----------|-----|------|
+| タイトル | title | 例: `AIダイジェスト 2026-12-14` |
+| 日付 | date | ダイジェスト対象日（JST、日付のみ） |
+| 既読 | checkbox | 作成時は `false`。Notion 上で読んだらチェック（再実行で本文更新しても **既読は維持**） |
+
+データベース ID は **設定しなくても構いません**。`NOTION_DIGEST_DATABASE_ID` が未設定のときは、親ページの直下にある `child_database` タイトル **AIダイジェスト** を API で自動検出します。見つからない場合のみ、従来の「親ページ直下の子ページ」にフォールバックし、ログに警告を出します。
+
+任意の Repository **Variable**: `NOTION_DIGEST_DATABASE_ID`（自動検出を使わない場合や複数 DB があるときの明示指定）
+
 ### 3. GitHub Secrets（必須・任意）
 
 | Secret / Variable | 必須 | 説明 |
@@ -61,12 +75,12 @@ python setup_notion_db.py
 | `GEMINI_API_KEY` | 推奨 | 要約用（未設定時は RSS 抜粋のみ） |
 | `NOTION_TOKEN` | 本番推奨 | Notion インテグレーション |
 | `NOTION_DATABASE_ID` | 本番推奨 | 記事 DB |
-| `NOTION_PARENT_PAGE_ID` | 推奨 | ダイジェストページの親 |
+| `NOTION_PARENT_PAGE_ID` | 推奨 | ダイジェスト親ページ（記事 DB・ダイジェスト DB の親） |
 | `OPENAI_API_KEY` | 任意 | Gemini が無い場合の互換 API（xAI 等は `OPENAI_BASE_URL` / `OPENAI_MODEL` も） |
 | `DIGEST_WEBHOOK_URL` | 任意 | Slack incoming webhook 等 |
 
-Repository **Variables**（任意）: `GEMINI_MODEL`, `GEMINI_PACE_SECONDS`, `OPENAI_BASE_URL`, `OPENAI_MODEL`  
-未設定・空文字の Variable はコード側のデフォルトが使われます。
+Repository **Variables**（任意）: `GEMINI_MODEL`, `GEMINI_PACE_SECONDS`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `NOTION_DIGEST_DATABASE_ID`  
+未設定・空文字の Variable はコード側のデフォルトが使われます（ダイジェスト DB ID 未設定時は親ページ配下の **AIダイジェスト** DB を自動検出）。
 
 同一ニュースの複数報道を Gemini 要約前にまとめる（**タイトル類似度**、LLM 追加呼び出しなし）:
 
@@ -117,7 +131,7 @@ python scripts/verify_feeds.py
 
 ### ダイジェスト表示
 
-Notion 上の **AIダイジェスト** ページは `heading_2`・`bulleted_list_item`（タイトルリンク・重要度・要約）で構成されます。Webhook / ログ出力のみ Markdown です。`要約未処理` タグ付きは末尾セクションに分離されます。
+Notion 上の各ダイジェスト行（ページ本文）は `heading_2`・`bulleted_list_item`（タイトルリンク・重要度・要約）で構成されます。Webhook / ログ出力のみ Markdown です。`要約未処理` タグ付きは末尾セクションに分離されます。一覧は **AIダイジェスト** データベースで **日付** や **既読** で整理できます。
 
 ### 既存行のテキストクリーンアップ
 

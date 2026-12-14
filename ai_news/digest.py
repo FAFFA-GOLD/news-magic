@@ -60,6 +60,12 @@ def digest_title(when: datetime | None = None) -> str:
     return f"AIダイジェスト {when.astimezone(JST).strftime('%Y-%m-%d')}"
 
 
+def digest_date_jst(when: datetime | None = None) -> str:
+    """JST calendar date (YYYY-MM-DD) for the digest row property."""
+    when = when or datetime.now(timezone.utc)
+    return when.astimezone(JST).strftime("%Y-%m-%d")
+
+
 def post_digest_webhook(settings: Settings, markdown: str) -> None:
     if not settings.digest_webhook_url:
         return
