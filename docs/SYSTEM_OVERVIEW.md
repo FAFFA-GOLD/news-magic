@@ -6,7 +6,7 @@
 
 ## 1. 概要
 
-news-magic は、多数の RSS/Atom フィードから **AI 関連ニュース**を毎日収集し、各記事に **日本語要約・重要度・カテゴリ・タグ**を付けて **Notion の記事データベース**に保存し、同日分の **朝ダイジェスト**を Notion ページ（および任意で Webhook）に書き出す Python パイプラインです。
+news-magic は、多数の RSS/Atom フィードから **AI 関連ニュース**を毎日収集し、各記事に **日本語要約・重要度・カテゴリ・タグ**を付けて **Notion の記事データベース**に保存し、同日分の **朝ダイジェスト**を Notion の **AIダイジェスト** データベースの 1 行（ページ本文にブロック）として書き出す Python パイプラインです（DB が無いときのみ親ページ直下の子ページにフォールバック）。任意で Webhook に Markdown を投稿します。
 
 | 要素 | 内容 |
 |------|------|
@@ -77,8 +77,13 @@ flowchart TD
   K --> L[save_to_notion\nURL 重複スキップ]
   L --> I
   I --> M[build_digest_markdown\nbuild_notion_digest_blocks]
-  M --> N[upsert_digest\nDB 行または子ページ\n当実行で saved した記事のみ]
-  N --> O[post_digest_webhook 任意]
+  M --> N[upsert_digest]
+  N --> N1{resolve_digest_database_id}
+  N1 -->|NOTION_DIGEST_DATABASE_ID\nまたは child_database\nタイトル AIダイジェスト| N2[upsert_digest_in_database\n日付/タイトルで行を特定]
+  N1 -->|DB 未検出| N3[upsert_digest_page\n子ページ レガシー]
+  N2 --> N4[新規: 既読=false\n更新: 本文差替のみ既読維持]
+  N3 --> N4
+  N4 --> O[post_digest_webhook 任意]
   O --> P[_finalize_exit\n失敗時 exit 1]
 ```
 
@@ -100,15 +105,33 @@ flowchart TD
    - **`analyze_article()`**（`ai_news/llm.py`）で **記事あたり 1 回**（リトライは同一 API 内の短縮プロンプト・JSON 修復であり、別記事ではない）。
    - Notion に `save_to_notion`（URL が `existing_urls` にあればスキップ）。
 7. **ダイジェスト** — 当実行で **`saved` リストに載った記事のみ**で Markdown ログ出力・Notion ブロック生成。**Notion 上の直近 24 時間の全件を再クエリしてダイジェストに載せる処理ではない**（再要約フローでは異なる。後述）。
-8. **Notion ダイジェスト** — 親 `NOTION_PARENT_PAGE_ID` 配下の **AIダイジェスト** データベース（`NOTION_DIGEST_DATABASE_ID` またはタイトルで自動検出）に、`タイトル`=`AIダイジェスト YYYY-MM-DD`、`日付`（JST 日付のみ）、`既読`=false で行を **upsert**（同一日付/タイトルがあれば子ブロック削除後に本文差し替え；既存行の **既読** は更新しない）。DB が見つからないときのみ従来の子ページ upsert にフォールバック。
+8. **Notion ダイジェスト** — `notion.upsert_digest()`（`pipeline.py` / `publish_digest()` 共通）:
+   - **DB 解決**: `NOTION_DIGEST_DATABASE_ID` があればその ID（ハイフン除去）。なければ `discover_child_database_id()` で親ページ直下の `child_database` タイトル **`AIダイジェスト`**（定数 `DIGEST_DATABASE_TITLE`）を検索。複数一致時は先頭を使い警告ログ。
+   - **行の特定**: `resolve_digest_row_page_id()` が DB 内でプロパティ **`日付`**（`digest_date_jst()` = JST の `YYYY-MM-DD`）または **`タイトル`**（`digest_title()` = `AIダイジェスト YYYY-MM-DD`）の OR 一致で検索。
+   - **新規行**: `タイトル`・`日付`・**`既読`=false** を付与し、ページ本文に `build_notion_digest_blocks()` のブロックを作成（100 ブロック超は分割 append）。
+   - **既存行の更新**: 子ブロックを全削除して本文を差し替え、`タイトル`/`日付` プロパティのみ PATCH。**`既読` は PATCH に含めない**ため、オーナーが Notion で付けたチェックは再実行後も維持される（`tests/test_notion_digest.py` で検証）。
+   - **フォールバック**: DB が解決できない場合は警告のうえ `upsert_digest_page()`（親直下の `child_page` タイトル一致）にフォールバック。
+   - **載せる記事**: 当実行の **`saved`** のみ（再要約モードは Notion から再取得。後述）。
 9. **終了コード** — 候補ありで 0 件保存、または LLM 試行の **90% 以上が RSS フォールバック**なら **exit 1**。
+
+### 3.2.1 ダイジェスト DB スキーマ（Notion 側・手動作成）
+
+コードは DB スキーマを自動作成しません。オーナーが親ページの子として **AIダイジェスト** DB を用意し、インテグレーションを接続します（README と同じ）。
+
+| プロパティ | 型 | パイプラインが使う用途 |
+|-----------|-----|------------------------|
+| タイトル | title | `AIダイジェスト YYYY-MM-DD` |
+| 日付 | date | JST 暦日（`digest_date_jst()`） |
+| 既読 | checkbox | 新規のみ `false`；更新時は触らない |
+
+**オーナー向けメモ（Notion 運用）:** 一覧は **AIダイジェスト** DB 上で **日付** や **既読** で並べ替え・フィルタする想定です。未読のダイジェストは **未読** ビュー（例: フィルタ「既読」が未チェック）で確認し、読み終えた行に **既読** を付けます。日次再実行や `reanalyze_fallback` で本文が差し替わっても **既読** はパイプラインがリセットしないため、未読ビューは「まだ読んでいない号」用としてそのまま使えます。
 
 ### 3.3 副次モード
 
 | モード | 入口 | 要点 |
 |--------|------|------|
 | `--dry-run` | CLI / `DRY_RUN=1` | Notion・Gemini 実呼び出しを省略または限定；ダイジェストを stdout |
-| `--reanalyze-fallback` | Actions 入力 | Notion からタグ **`要約未処理`** の行を再 `analyze_article`；更新後 `publish_digest(..., from_notion_hours=hours_window)` で **Notion から直近窓の記事を読み直して**ダイジェスト更新 |
+| `--reanalyze-fallback` | Actions 入力 | Notion からタグ **`要約未処理`** の行を再 `analyze_article`；更新後 `publish_digest(..., from_notion_hours=hours_window)` で記事を再取得し **`upsert_digest`** で当日ダイジェスト行を更新（**既読** 維持の挙動は通常収集と同じ） |
 | `--cleanup-text` | Actions 入力 | `normalize_stored_text` / `normalize_stored_summary` で既存行を PATCH（LLM 不使用） |
 
 ### 3.4 Gemini 分析の要点（`analyze_article`）
@@ -141,14 +164,15 @@ flowchart TD
 | `ai_news/gemini_models.py` | ListModels、モデル選択、404 再選択、probe 状態 |
 | `ai_news/json_parse.py` | LLM JSON のパース・修復 |
 | `ai_news/http_retry.py` | 429/5xx リトライ付き HTTP |
-| `ai_news/notion_store.py` | Notion 記事 CRUD、dedupe クエリ、ダイジェスト upsert |
-| `ai_news/digest.py` | ダイジェスト Markdown、Webhook、`digest_title` |
+| `ai_news/notion_store.py` | 記事 CRUD、URL dedupe クエリ、`upsert_digest` / `upsert_digest_in_database`、`discover_child_database_id`、`DIGEST_DATABASE_TITLE` |
+| `ai_news/digest.py` | Markdown ダイジェスト、Webhook、`digest_title`、`digest_date_jst` |
 | `ai_news/digest_blocks.py` | Notion ブロック（`heading_2` / `bulleted_list_item`）、カテゴリ上限 10 件 |
 | `setup_notion_db.py` | 初回 Notion 記事 DB 作成 |
 | `scripts/verify_feeds.py` | 有効フィードの HTTP/RSS 死活確認 |
 | `.github/workflows/ai-news-daily.yml` | 本番 CI 実行定義 |
 | `requirements.txt` | `feedparser`, `requests`, `beautifulsoup4`, `pyyaml` |
-| `tests/test_*.py` | `unittest` ベースの単体テスト |
+| `tests/test_notion_digest.py` | ダイジェスト DB 検出・upsert・既読維持のモックテスト |
+| `tests/test_*.py` | その他 `unittest` 単体テスト |
 
 ---
 
@@ -216,6 +240,7 @@ flowchart TD
 - `GEMINI_PACE_SECONDS`
 - `OPENAI_BASE_URL`
 - `OPENAI_MODEL`
+- **`NOTION_DIGEST_DATABASE_ID`** — 任意。未設定時は親直下の **AIダイジェスト** `child_database` を自動検出
 
 `STORY_DEDUP_*` や `HOURS_WINDOW` 等は **現行ワークフロー YAML には未記載**のため、Actions 上ではコード既定値が使われます。変更する場合はワークフローの `env` に追加するか、別途実行環境で設定が必要です。
 
@@ -318,6 +343,7 @@ python scripts/verify_feeds.py
 - `feeds.yaml` を触った → `verify_feeds.py`
 - dedup / 収集上限を触った → `tests/test_story_dedup.py`, `tests/test_feeds.py`
 - ダイジェスト表示を触った → `tests/test_digest_blocks.py`
+- ダイジェスト DB upsert / 既読を触った → `tests/test_notion_digest.py`
 - Gemini 既定・思考設定 → `tests/test_gemini_default_and_thinking.py`
 - 本番 Secrets は GitHub Settings のみで管理（値をコミットしない）。
 
@@ -363,7 +389,14 @@ python scripts/verify_feeds.py
 - **通常日次**: その実行で **新規に Notion 保存した記事**のみが `build_notion_digest_blocks(saved)` に入る。同日に既に URL がある記事は保存されずダイジェストにも載らない。
 - **再要約後**: `hours_window` に基づき Notion から記事を読み直してダイジェストを再構築。
 
-### 9.7 要約失敗行の救済
+### 9.7 ダイジェスト用 Notion DB を使う
+
+1. 親ページ（`NOTION_PARENT_PAGE_ID`）の子に、名前 **AIダイジェスト** のデータベースを作成（プロパティ: タイトル・日付・既読 — README 参照）。
+2. インテグレーションを DB に接続。
+3. （任意）自動検出を使わない場合は GitHub Variable **`NOTION_DIGEST_DATABASE_ID`** に DB ID を設定（ワークフローが `vars` 経由で渡す）。
+4. 翌回の日次実行から DB 行として upsert。DB が無い間はログ警告付きで子ページフォールバック。
+
+### 9.8 要約失敗行の救済
 
 - タグ **`要約未処理`** が付いた行が対象（`is_fallback_candidate`）。
 - ローカル: `python -m ai_news.pipeline --reanalyze-fallback`
