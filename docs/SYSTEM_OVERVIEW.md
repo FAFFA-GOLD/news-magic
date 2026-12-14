@@ -15,7 +15,7 @@ news-magic は、多数の RSS/Atom フィードから **AI 関連ニュース**
 | 本番実行 | GitHub Actions `.github/workflows/ai-news-daily.yml` |
 | LLM（推奨） | Google Gemini（`GEMINI_API_KEY`） |
 | LLM（代替） | OpenAI 互換 API（`OPENAI_API_KEY` 等） |
-| 永続化 | Notion API（記事 DB + 親ページ配下のダイジェスト子ページ） |
+| 永続化 | Notion API（記事 DB + 親ページ配下の **AIダイジェスト** データベース行、またはフォールバック時は子ページ） |
 
 ダイジェスト本文の組み立て（`digest.py` / `digest_blocks.py`）は **整形のみで LLM を呼びません**。
 
@@ -77,7 +77,7 @@ flowchart TD
   K --> L[save_to_notion\nURL 重複スキップ]
   L --> I
   I --> M[build_digest_markdown\nbuild_notion_digest_blocks]
-  M --> N[upsert_digest_page\n当実行で saved した記事のみ]
+  M --> N[upsert_digest\nDB 行または子ページ\n当実行で saved した記事のみ]
   N --> O[post_digest_webhook 任意]
   O --> P[_finalize_exit\n失敗時 exit 1]
 ```
@@ -100,7 +100,7 @@ flowchart TD
    - **`analyze_article()`**（`ai_news/llm.py`）で **記事あたり 1 回**（リトライは同一 API 内の短縮プロンプト・JSON 修復であり、別記事ではない）。
    - Notion に `save_to_notion`（URL が `existing_urls` にあればスキップ）。
 7. **ダイジェスト** — 当実行で **`saved` リストに載った記事のみ**で Markdown ログ出力・Notion ブロック生成。**Notion 上の直近 24 時間の全件を再クエリしてダイジェストに載せる処理ではない**（再要約フローでは異なる。後述）。
-8. **Notion ダイジェストページ** — 親 `NOTION_PARENT_PAGE_ID` 配下に `AIダイジェスト YYYY-MM-DD`（JST）を **upsert**（既存は子ブロック削除後に差し替え）。
+8. **Notion ダイジェスト** — 親 `NOTION_PARENT_PAGE_ID` 配下の **AIダイジェスト** データベース（`NOTION_DIGEST_DATABASE_ID` またはタイトルで自動検出）に、`タイトル`=`AIダイジェスト YYYY-MM-DD`、`日付`（JST 日付のみ）、`既読`=false で行を **upsert**（同一日付/タイトルがあれば子ブロック削除後に本文差し替え；既存行の **既読** は更新しない）。DB が見つからないときのみ従来の子ページ upsert にフォールバック。
 9. **終了コード** — 候補ありで 0 件保存、または LLM 試行の **90% 以上が RSS フォールバック**なら **exit 1**。
 
 ### 3.3 副次モード
@@ -178,6 +178,7 @@ flowchart TD
 | `NOTION_TOKEN` | なし | Notion インテグレーション |
 | `NOTION_DATABASE_ID` | なし | 記事 DB |
 | `NOTION_PARENT_PAGE_ID` | なし | ダイジェスト親ページ |
+| `NOTION_DIGEST_DATABASE_ID` | なし | ダイジェスト DB ID（未設定時は親直下の **AIダイジェスト** を検出） |
 | `DIGEST_WEBHOOK_URL` | なし | Slack 等 incoming webhook |
 | `NOTION_DEDUPE_DAYS` | `14` | Notion URL 重複キャッシュ日数 |
 | `STORY_DEDUP_ENABLED` | `1`（`0`/`false`/`no` で無効） | 見出しベース dedup |

@@ -9,7 +9,12 @@ from datetime import datetime, timezone
 
 from ai_news.config import Settings
 from ai_news.content import fetch_article_content
-from ai_news.digest import build_digest_markdown, digest_title, post_digest_webhook
+from ai_news.digest import (
+    build_digest_markdown,
+    digest_date_jst,
+    digest_title,
+    post_digest_webhook,
+)
 from ai_news.dedup import select_entries_for_processing
 from ai_news.feeds import collect_recent_entries
 from ai_news.gemini_models import GeminiRuntime, GeminiSetupError, LlmClientError, LlmProbeState, prepare_gemini
@@ -214,9 +219,11 @@ def run_collect(settings: Settings) -> int:
         return 0
 
     if notion and settings.notion_parent_page_id and saved:
-        notion.upsert_digest_page(
+        notion.upsert_digest(
             parent_page_id=settings.notion_parent_page_id,
+            digest_database_id=settings.notion_digest_database_id,
             title=digest_title(),
+            date_iso=digest_date_jst(),
             blocks=build_notion_digest_blocks(saved),
         )
     post_digest_webhook(settings, digest_md)

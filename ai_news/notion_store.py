@@ -15,6 +15,7 @@ from ai_news.text_utils import normalize_stored_summary, normalize_stored_text
 
 NOTION_VERSION = "2022-06-28"
 NOTION_API = "https://api.notion.com/v1"
+DIGEST_DATABASE_TITLE = "AIダイジェスト"
 
 
 @dataclass
@@ -218,6 +219,173 @@ class NotionClient:
     def find_child_page_by_title(self, parent_page_id: str, title: str) -> str | None:
         return self.resolve_digest_page_id(parent_page_id, title)
 
+    def discover_child_database_id(
+        self, parent_page_id: str, database_title: str
+    ) -> str | None:
+        parent = parent_page_id.replace("-", "")
+        matching: list[str] = []
+        cursor: str | None = None
+        while True:
+            params: dict[str, Any] = {"page_size": 100}
+            if cursor:
+                params["start_cursor"] = cursor
+            data = self._request("GET", f"blocks/{parent}/children", params=params)
+            for block in data.get("results", []):
+                if block.get("type") != "child_database":
+                    continue
+                block_title = parse_child_page_title(
+                    block.get("child_database", {}).get("title")
+                )
+                if block_title == database_title:
+                    bid = block.get("id")
+                    if bid:
+                        matching.append(bid.replace("-", ""))
+            if not data.get("has_more"):
+                break
+            cursor = data.get("next_cursor")
+        if not matching:
+            return None
+        if len(matching) > 1:
+            print(
+                f"[WARN] Multiple child databases titled {database_title!r}; "
+                f"using first ({matching[0]})"
+            )
+        return matching[0]
+
+    def resolve_digest_database_id(
+        self,
+        parent_page_id: str,
+        *,
+        configured_id: str | None,
+    ) -> str | None:
+        if configured_id:
+            return configured_id.replace("-", "")
+        return self.discover_child_database_id(parent_page_id, DIGEST_DATABASE_TITLE)
+
+    def resolve_digest_row_page_id(
+        self, digest_database_id: str, *, title: str, date_iso: str
+    ) -> str | None:
+        db_id = digest_database_id.replace("-", "")
+        matching: list[str] = []
+        cursor: str | None = None
+        while True:
+            payload: dict[str, Any] = {
+                "filter": {
+                    "or": [
+                        {"property": "日付", "date": {"equals": date_iso}},
+                        {"property": "タイトル", "title": {"equals": title}},
+                    ]
+                },
+                "page_size": 100,
+            }
+            if cursor:
+                payload["start_cursor"] = cursor
+            data = self._request("POST", f"databases/{db_id}/query", json=payload)
+            for page in data.get("results", []):
+                pid = page.get("id")
+                if pid:
+                    matching.append(pid)
+            if not data.get("has_more"):
+                break
+            cursor = data.get("next_cursor")
+        if not matching:
+            return None
+        if len(matching) == 1:
+            return matching[0]
+
+        best_id = matching[0]
+        best_ts = ""
+        for pid in matching:
+            page = self._request("GET", f"pages/{pid}")
+            ts = page.get("last_edited_time", "")
+            if ts > best_ts:
+                best_ts = ts
+                best_id = pid
+        others = [pid for pid in matching if pid != best_id]
+        print(
+            f"[WARN] Duplicate digest rows for date {date_iso!r} / title {title!r}: "
+            f"updating {best_id}; also found {others}"
+        )
+        return best_id
+
+    def upsert_digest_in_database(
+        self,
+        *,
+        digest_database_id: str,
+        title: str,
+        date_iso: str,
+        blocks: list[dict[str, Any]],
+    ) -> str | None:
+        page_id = self.resolve_digest_row_page_id(
+            digest_database_id, title=title, date_iso=date_iso
+        )
+        if page_id:
+            self._clear_block_children(page_id)
+            if blocks:
+                self._append_block_children(page_id, blocks)
+            self._request(
+                "PATCH",
+                f"pages/{page_id.replace('-', '')}",
+                json={
+                    "properties": {
+                        "タイトル": {
+                            "title": [{"text": {"content": title[:2000]}}],
+                        },
+                        "日付": {"date": {"start": date_iso}},
+                    },
+                },
+            )
+            print(f"Notion digest row updated: {title}")
+            return page_id
+
+        db_id = digest_database_id.replace("-", "")
+        initial = blocks[:100]
+        payload: dict[str, Any] = {
+            "parent": {"database_id": db_id},
+            "properties": {
+                "タイトル": {"title": [{"text": {"content": title[:2000]}}]},
+                "日付": {"date": {"start": date_iso}},
+                "既読": {"checkbox": False},
+            },
+            "children": initial,
+        }
+        data = self._request("POST", "pages", json=payload)
+        page_id = data.get("id")
+        if page_id and len(blocks) > 100:
+            self._append_block_children(page_id, blocks[100:])
+        print(f"Notion digest row created: {title}")
+        return page_id
+
+    def upsert_digest(
+        self,
+        *,
+        parent_page_id: str,
+        digest_database_id: str | None,
+        title: str,
+        date_iso: str,
+        blocks: list[dict[str, Any]],
+    ) -> str | None:
+        resolved_db = self.resolve_digest_database_id(
+            parent_page_id, configured_id=digest_database_id
+        )
+        if resolved_db:
+            return self.upsert_digest_in_database(
+                digest_database_id=resolved_db,
+                title=title,
+                date_iso=date_iso,
+                blocks=blocks,
+            )
+        print(
+            f"[WARN] Notion digest database {DIGEST_DATABASE_TITLE!r} not found "
+            f"(set NOTION_DIGEST_DATABASE_ID or add the database under the parent page); "
+            f"falling back to child page"
+        )
+        return self.upsert_digest_page(
+            parent_page_id=parent_page_id,
+            title=title,
+            blocks=blocks,
+        )
+
     def resolve_digest_page_id(self, parent_page_id: str, title: str) -> str | None:
         parent = parent_page_id.replace("-", "")
         matching: list[str] = []
@@ -375,10 +543,14 @@ def publish_digest(
         return
 
     if settings.notion_parent_page_id:
+        from ai_news.digest import digest_date_jst
+
         title = digest_title()
-        client.upsert_digest_page(
+        client.upsert_digest(
             parent_page_id=settings.notion_parent_page_id,
+            digest_database_id=settings.notion_digest_database_id,
             title=title,
+            date_iso=digest_date_jst(),
             blocks=blocks,
         )
 

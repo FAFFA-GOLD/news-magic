@@ -61,6 +61,7 @@ class Settings:
     notion_token: str | None
     notion_database_id: str | None
     notion_parent_page_id: str | None
+    notion_digest_database_id: str | None
     digest_webhook_url: str | None
     notion_dedupe_days: int
     story_dedup_enabled: bool
@@ -101,6 +102,7 @@ class Settings:
             notion_token=_env_optional("NOTION_TOKEN"),
             notion_database_id=_env_optional("NOTION_DATABASE_ID"),
             notion_parent_page_id=_env_optional("NOTION_PARENT_PAGE_ID"),
+            notion_digest_database_id=_env_optional("NOTION_DIGEST_DATABASE_ID"),
             digest_webhook_url=_env_optional("DIGEST_WEBHOOK_URL"),
             notion_dedupe_days=int(_env_str("NOTION_DEDUPE_DAYS", "14")),
             story_dedup_enabled=_env_str("STORY_DEDUP_ENABLED", "1").lower()
